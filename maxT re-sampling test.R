@@ -15,6 +15,7 @@ perm_maxT <- function(data,
                       stat = c("welch", "BM", "wilcox"),
                       resampling = c("permutation", "wild", "bootstrap"),
                       wild_method = c("rademacher", "mammen"),
+                      correction = c("maxT", "fdr"),
                       label = NULL,
                       parallel = FALSE,
                       nCores = future::availableCores() - 1) {
@@ -25,6 +26,8 @@ perm_maxT <- function(data,
   stat <- match.arg(stat)
   
   resampling <- match.arg(resampling)
+  
+  correction <- match.arg(correction)
   
   if (resampling == "permutation") {
     wild_method <- NULL 
@@ -217,26 +220,32 @@ perm_maxT <- function(data,
   ## observed is required as first row
   resamp_mat_full <- rbind(obs_t, resamp_mat)
   
-  ## p value maxT
-  ## extract only the actual p value, not full results
-  
+  ## p-value method
   if (two_sample) {
     
     t_perm <- resamp_mat
     t_obs  <- obs_t
+    pvalue <- (1 + colSums(abs(t_perm) >= abs(t_obs))) / (1 + n_resamples)
     
-    pvalue <- (1 + colSums(abs(t_perm) >= abs(t_obs))) /
-      (1 + n_resamples)
-    
-  } else {
+  } else if (correction == "maxT") {
     
     pvalue <- as.numeric(
-      permuco::compute_stepdownmaxT(resamp_mat_full,
-                                    alternative = "two.sided"
-      )$main[,2]
+      permuco::compute_stepdownmaxT(resamp_mat_full, alternative = "two.sided")$main[,2]
     )
+    
+  } else if (correction == "fdr") {
+    
+    t_perm <- resamp_mat
+    t_obs  <- obs_t
+    
+    raw_pvalue <- sapply(seq_along(t_obs), function(j) {
+      (1 + sum(abs(t_perm[, j]) >= abs(t_obs[j]))) / (1 + n_resamples)
+    })
+    names(raw_pvalue) <- names(t_obs)
+    
+    pvalue <- p.adjust(raw_pvalue, method = "BH")
+    
   }
-  
   
   ## add significance marker
   star <- ifelse(pvalue < 0.0001, "****",
